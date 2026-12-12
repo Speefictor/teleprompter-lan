@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>提词器</title>
+<style>
+  :root { --fs:34px; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:#000; color:#f5f5f5;
+              font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+              overscroll-behavior:none; }
+  body { height:100vh; height:100dvh; display:flex; flex-direction:column; }
+  #toolbar { display:flex; align-items:center; gap:8px; padding:10px 12px;
+             background:#111; border-bottom:1px solid #222; z-index:10; flex-wrap:wrap; }
+  #toolbar button { background:#222; color:#fff; border:1px solid #333; border-radius:8px;
+                    padding:10px 12px; font-size:16px; }
+  #toolbar button.primary { background:#0a84ff; border-color:#0a84ff; }
+  #toolbar .spacer { flex:1; }
+  #stage { flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; position:relative; }
+  #script { padding:18vh 24px 60vh; font-size:var(--fs); line-height:1.9; }
+  #script p { margin:0 0 .38em; } /* 段落间距 = 1.2 倍行距：行高 1.9，段落 pitch 1.2×1.9=2.28，间距取 2.28−1.9 */
+  #stage.mirror #script { transform:scaleX(-1); }
+  #guide { position:fixed; left:0; right:0; top:30%; border-top:2px solid rgba(10,132,255,.65);
+           pointer-events:none; }
+  #guide::after { content:""; position:absolute; left:8px; top:-7px;
+                  border:6px solid transparent; border-left-color:#0a84ff; }
+  #guide2 { position:fixed; left:0; right:0; top:52%; border-top:2px solid rgba(10,132,255,.35);
+            pointer-events:none; display:none; }
+  body.presenting #guide2 { display:block; }
+  /* Markdown 排版 */
+  #script .md-h1 { font-size:calc(var(--fs)*1.45); font-weight:700; }
+  #script .md-h2 { font-size:calc(var(--fs)*1.22); font-weight:700; }
+  #script .md-h3 { font-size:calc(var(--fs)*1.08); font-weight:700; color:#e0e0e0; }
+  #script blockquote { border-left:4px solid #0a84ff; margin:0 0 .38em; padding-left:16px; color:#cfcfcf; }
+  #script ul, #script ol { margin:0 0 .38em; padding-left:1.2em; }
+  #script li { margin-bottom:.35em; }
+  #script .md-hr { border-top:2px dashed #555; margin:1.2em 8px; }
+  #script strong { color:#ffd60a; }
+  #script em { color:#e8e8e8; }
+  #script code { font-family:ui-monospace,Menlo,monospace; background:#2a2a2e;
+                 padding:2px 8px; border-radius:5px; font-size:.82em; }
+  #hint { position:fixed; bottom:14px; left:0; right:0; text-align:center; color:#666;
+          font-size:13px; pointer-events:none; }
+  #conn { width:8px; height:8px; border-radius:50%; background:#666; flex:none; }
+  #conn.ok { background:#30d158; } #conn.bad { background:#ff453a; }
+  /* 操作反馈 toast（遥控器按键后显示） */
+  #toast { position:fixed; top:16%; left:50%; transform:translateX(-50%);
+           background:rgba(10,132,255,.92); color:#fff; font-size:20px;
+           padding:12px 28px; border-radius:999px; z-index:60; opacity:0;
+           pointer-events:none; transition:opacity .25s; white-space:nowrap; }
+  #toast.show { opacity:1; }
+
+  /* ---- 展示模式：只剩文字 ---- */
+  body.presenting #toolbar, body.presenting #hint { display:none; }
+  body.presenting.no-guides #guide, body.presenting.no-guides #guide2 { display:none; }
+  body.presenting #script { padding:12vh 28px 70vh; }
+  #presentCtl { position:fixed; left:50%; transform:translateX(-50%); bottom:26px;
+                display:none; gap:6px; background:rgba(20,20,22,.82);
+                border:1px solid #333; border-radius:999px; padding:8px 10px;
+                z-index:20; backdrop-filter:blur(6px);
+                transition:opacity .4s; }
+  body.presenting #presentCtl.show { display:flex; }
+  #presentCtl button { background:#2a2a2e; color:#fff; border:none; border-radius:999px;
+                       padding:10px 14px; font-size:15px; }
+  #presentCtl button.primary { background:#0a84ff; }
+  /* 控制台已开始播放时的进入提示 */
+  #joinPrompt { position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+                background:rgba(0,0,0,.72); z-index:30; }
+  #joinPrompt.show { display:flex; }
+  #joinPrompt .card { text-align:center; background:#1c1c1e; border:1px solid #333;
+                      border-radius:16px; padding:32px 36px; }
+  #joinPrompt p { color:#aaa; margin:0 0 18px; }
+  #joinPrompt button { background:#0a84ff; color:#fff; border:none; border-radius:12px;
+                       padding:14px 34px; font-size:18px; }
+</style>
+</head>
+<body>
+<div id="toolbar">
+  <span id="conn"></span>
+  <button id="playBtn" class="primary">▶</button>
+  <button id="slower">− 语速</button>
+  <button id="faster">＋ 语速</button>
+  <button id="fontDec">A−</button>
+  <button id="fontInc">A＋</button>
+  <button id="mirrorBtn">镜像</button>
+  <button id="fsBtn">全屏</button>
+  <button id="restartBtn">↺ 重头开始</button>
+  <span class="spacer"></span>
+  <button id="presentBtn" class="primary">进入提词模式</button>
+</div>
+<div id="stage"><div id="script"><p style="color:#666">等待控制台同步稿子…</p></div></div>
+<div id="guide"></div>
+<div id="guide2"></div>
+<div id="toast"></div>
+<div id="hint">START/STOP：播放/暂停（暂停时双击重头开始）· ↑↓语速 · ＋－字号 · ←→微调 · 点文字暂停/继续</div>
+
+<div id="presentCtl">
+  <button id="pPlay" class="primary">⏸</button>
+  <button id="pRestart">↺ 重头</button>
+  <button id="pMirror">镜像</button>
+  <button id="pGuides">辅助线</button>
+  <button id="pFontDec">A−</button>
+  <button id="pFontInc">A＋</button>
+  <button id="pSlower">−速</button>
+  <button id="pFaster">＋速</button>
+  <button id="pExit">退出</button>
+</div>
+
+<div id="joinPrompt">
+  <div class="card">
+    <p>控制台已开始播放</p>
+    <button id="joinBtn">进入提词模式 ▶</button>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  var stage = $("stage"), scriptEl = $("script"), conn = $("conn");
+  var playing = false, speed = 90, fontSize = 34, lastT = 0, wakeLock = null;
+
+  /* 设置自动保存/恢复：语速、字号、镜像、辅助线全部记在本地，
+     刷新页面或新会话也不丢失；控制台改动也会同步写回本地 */
+  function savedNum(key, fallback, min, max){
+    try {
+      var v = parseFloat(localStorage.getItem(key));
+      if (isFinite(v)) return Math.max(min, Math.min(max, v));
+    } catch(e){}
+    return fallback;
+  }
+  speed = savedNum("tp_speed", 90, 20, 300);
+  fontSize = savedNum("tp_fontsize", 34, 20, 96);
+  document.documentElement.style.setProperty("--fs", fontSize + "px");
+  var presenting = false, hideTimer = null;
+
+  var qs = new URLSearchParams(location.search);
+  var sid = qs.get("s") || "default";
+
+  function wsUrl(){ return (location.protocol === "https:" ? "wss://" : "ws://")
+                          + location.host + "/ws?s=" + encodeURIComponent(sid); }
+  var ws = null;
+  function connect(){
+    conn.className = "bad";
+    ws = new WebSocket(wsUrl());
+    ws.onopen = function(){
+      conn.className = "ok";
+      ws.send(JSON.stringify({t:"hello", role:"prompter"}));
+    };
+    ws.onmessage = function(ev){
+      var d; try { d = JSON.parse(ev.data); } catch(e){ return; }
+      if (d.t === "state") { renderScript(d.text); applyCtlAll(d.ctl || {}); }
+      else if (d.t === "script") renderScript(d.text);
+      else if (d.t === "ctl") {
+        applyCtl(d.cmd, d.value, false);
+        // 控制台点了开始，但手机还没进展示模式 → 弹进入提示
+        if (d.cmd === "play" && d.value && !presenting) $("joinPrompt").classList.add("show");
+        if (d.cmd === "play" && !d.value) $("joinPrompt").classList.remove("show");
+      }
+    };
+    ws.onclose = function(){ setTimeout(connect, 3000); };
+  }
+  function sendCtl(cmd, value){
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({t:"ctl", cmd:cmd, value:value}));
+  }
+
+  function esc(s){ return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+  /* 轻量 Markdown：标题/加粗/斜体/列表/引用/分割线/行内代码 */
+  function mdInline(s){
+    s = esc(s);
+    var codes = [];
+    s = s.replace(/`([^`\n]+)`/g, function(m, c){ codes.push(c); return "\ue000"+(codes.length-1)+"\ue000"; });
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+    s = s.replace(/__([^_]+)__/g, "<strong>$1</strong>");
+    s = s.replace(/(^|[^_])_([^_\n]+)_/g, "$1<em>$2</em>");
+    s = s.replace(/\ue000(\d+)\ue000/g, function(m, i){ return "<code>"+codes[+i]+"</code>"; });
+    return s;
+  }
+  function mdRender(text){
+    var lines = String(text || "").split("\n");
+    var html = [], i = 0, inList = null;
+    function closeList(){ if (inList){ html.push(inList === "ul" ? "</ul>" : "</ol>"); inList = null; } }
+    while (i < lines.length){
+      var t = lines[i].replace(/\s+$/,""), m;
+      if (!t.trim()) { closeList(); i++; continue; }
+      if ((m = t.match(/^(#{1,3})\s+(.*)$/))) { closeList(); html.push('<p class="md-h'+m[1].length+'">'+mdInline(m[2])+"</p>"); }
+      else if (/^---+\s*$/.test(t)) { closeList(); html.push('<div class="md-hr"></div>'); }
+      else if ((m = t.match(/^&gt;\s?(.*)$/)) || (m = t.match(/^>\s?(.*)$/))) { closeList(); html.push("<blockquote>"+mdInline(m[1])+"</blockquote>"); }
+      else if ((m = t.match(/^[-*]\s+(.*)$/))) { if (inList !== "ul"){ closeList(); html.push("<ul>"); inList = "ul"; } html.push("<li>"+mdInline(m[1])+"</li>"); }
+      else if ((m = t.match(/^\d+[.)]\s+(.*)$/))) { if (inList !== "ol"){ closeList(); html.push("<ol>"); inList = "ol"; } html.push("<li>"+mdInline(m[1])+"</li>"); }
+      else { closeList(); html.push("<p>"+mdInline(t)+"</p>"); }
+      i++;
+    }
+    closeList();
+    return html.join("\n");
+  }
+
+  function renderScript(text){
+    var ratio = 0;
+    var max = stage.scrollHeight - stage.clientHeight;
+    if (max > 0) ratio = stage.scrollTop / max;
+    var html = mdRender(text);
+    if (!html) scriptEl.innerHTML = '<p style="color:#666">等待控制台同步稿子…</p>';
+    else scriptEl.innerHTML = '<p>&nbsp;</p><p>&nbsp;</p>' + html; // 开头留两个空行，起提时有个预备距离
+    var max2 = stage.scrollHeight - stage.clientHeight;
+    stage.scrollTop = max2 > 0 ? ratio * max2 : 0;
+  }
+
+  function setPlaying(v){
+    playing = v;
+    var label = playing ? "⏸" : "▶";
+    $("playBtn").textContent = label; $("pPlay").textContent = label;
+    if (playing) keepAwake(); else releaseWake();
+    lastT = performance.now();
+  }
+  function applyCtl(cmd, value, broadcast){
+    if (cmd === "play") setPlaying(!!value);
+    else if (cmd === "speed") { speed = +value || 90;
+      try { localStorage.setItem("tp_speed", String(speed)); } catch(e){} }
+    else if (cmd === "fontsize") { fontSize = +value || 34;
+      document.documentElement.style.setProperty("--fs", fontSize + "px");
+      try { localStorage.setItem("tp_fontsize", String(fontSize)); } catch(e){} }
+    else if (cmd === "mirror") { stage.classList.toggle("mirror", !!value);
+      $("mirrorBtn").style.background = value ? "#0a84ff" : "";
+      var pm = $("pMirror"); if (pm) pm.style.background = value ? "#0a84ff" : "";
+      try { localStorage.setItem("tp_mirror", value ? "1" : "0"); } catch(e){} }
+    if (broadcast) {
+      if (cmd === "play") showToast(value ? "▶ 播放中" : "⏸ 已暂停");
+      sendCtl(cmd, value);
+    }
+  }
+  function applyCtlAll(ctl){ Object.keys(ctl).forEach(function(k){ applyCtl(k, ctl[k], false); }); }
+
+  /* ---------- 展示模式 ---------- */
+  function showCtlPill(){
+    var pill = $("presentCtl");
+    pill.classList.add("show");
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(function(){ pill.classList.remove("show"); }, 3500);
+  }
+  function enterPresent(){
+    if (presenting) return;
+    presenting = true;
+    document.body.classList.add("presenting");
+    $("joinPrompt").classList.remove("show");
+    if (fontSize <= 36) applyCtl("fontsize", 48, true); // 展示模式默认大字
+    try {
+      var el = document.documentElement;
+      if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen().catch(function(){});
+    } catch(e){}
+    stage.scrollTop = 0;
+    showCtlPill();
+    keepAwake();
+  }
+  function exitPresent(){
+    if (!presenting) return;
+    presenting = false;
+    document.body.classList.remove("presenting");
+    clearTimeout(hideTimer);
+    $("presentCtl").classList.remove("show");
+    try { if (document.fullscreenElement) document.exitFullscreen(); } catch(e){}
+  }
+  $("presentBtn").onclick = enterPresent;
+  $("joinBtn").onclick = function(){ enterPresent(); applyCtl("play", true, true); };
+  $("pExit").onclick = exitPresent;
+
+  // 展示模式点文字 = 呼出/隐藏控制条；普通模式点文字 = 播放暂停
+  stage.addEventListener("click", function(){
+    if (presenting) {
+      var pill = $("presentCtl");
+      if (pill.classList.contains("show")) { clearTimeout(hideTimer); pill.classList.remove("show"); }
+      else showCtlPill();
+    } else {
+      applyCtl("play", !playing, true);
+    }
+  });
+
+  /* ---------- 滚动主循环 ---------- */
+  function tick(t){
+    var dt = Math.min(100, t - lastT) / 1000; lastT = t;
+    if (playing) {
+      stage.scrollTop += speed * dt;
+      var max = stage.scrollHeight - stage.clientHeight;
+      if (stage.scrollTop >= max - 2) setPlaying(false);
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(function(t){ lastT = t; requestAnimationFrame(tick); });
+
+  /* ---------- 防锁屏 ---------- */
+  function keepAwake(){
+    try {
+      if (navigator.wakeLock) navigator.wakeLock.request("screen").then(function(w){
+        wakeLock = w;
+        w.addEventListener("release", function(){ wakeLock = null; });
+      }).catch(function(){});
+    } catch(e){}
+  }
+  function releaseWake(){ try { wakeLock && wakeLock.release(); } catch(e){} wakeLock = null; }
+  document.addEventListener("visibilitychange", function(){
+    if (document.visibilityState === "visible" && playing) keepAwake();
+  });
+
+  /* ---------- 普通模式控件 ---------- */
+  $("playBtn").onclick = function(){ applyCtl("play", !playing, true); };
+  function bumpSpeed(d){
+    speed = Math.max(20, Math.min(300, speed + d));
+    applyCtl("speed", speed, true);
+    showToast("语速 " + speed);
+  }
+  function bumpFont(d){
+    fontSize = Math.max(20, Math.min(96, fontSize + d));
+    applyCtl("fontsize", fontSize, true);
+    showToast("字号 " + fontSize);
+  }
+  $("slower").onclick = function(){ bumpSpeed(-15); };
+  $("faster").onclick = function(){ bumpSpeed(15); };
+  $("pSlower").onclick = function(){ bumpSpeed(-15); showCtlPill(); };
+  $("pFaster").onclick = function(){ bumpSpeed(15); showCtlPill(); };
+  $("fontDec").onclick = function(){ bumpFont(-4); };
+  $("fontInc").onclick = function(){ bumpFont(4); };
+  $("pFontDec").onclick = function(){ bumpFont(-4); showCtlPill(); };
+  $("pFontInc").onclick = function(){ bumpFont(4); showCtlPill(); };
+  $("pPlay").onclick = function(){ applyCtl("play", !playing, true); showCtlPill(); };
+  $("restartBtn").onclick = restartFromTop;
+  $("pRestart").onclick = function(){ restartFromTop(); showCtlPill(); };
+  $("mirrorBtn").onclick = function(){
+    applyCtl("mirror", !stage.classList.contains("mirror"), true);
+  };
+  $("pMirror").onclick = function(){
+    applyCtl("mirror", !stage.classList.contains("mirror"), true);
+    showCtlPill();
+  };
+  /* 阅读辅助线：展示模式默认显示，可开关，偏好本地记住 */
+  var guidesOn = true;
+  function setGuides(on){
+    guidesOn = on;
+    document.body.classList.toggle("no-guides", !on);
+    $("pGuides").style.background = on ? "#0a84ff" : "";
+    try { localStorage.setItem("tp_guides", on ? "1" : "0"); } catch(e){}
+  }
+  $("pGuides").onclick = function(){ setGuides(!guidesOn); showCtlPill(); };
+  try { setGuides(localStorage.getItem("tp_guides") !== "0"); }
+  catch(e){ setGuides(true); }
+  $("fsBtn").onclick = function(){
+    var el = document.documentElement;
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (el.requestFullscreen) el.requestFullscreen().catch(function(){});
+  };
+
+  /* ---------- 蓝牙遥控器（键盘事件） ----------
+     实测键位（keys.html）：START/STOP=Home，上/下=ArrowUp/Down，
+     左/右=ArrowLeft/Right，＋/－=PageUp/PageDown
+     分工：START/STOP 播停（暂停时双击重头开始），↑↓ 调语速，
+     ＋－ 调字号，←→ 微调位置 */
+  function nudge(px){ stage.scrollTop += px; }
+  var toastTimer = null;
+  function showToast(txt){
+    var t = $("toast");
+    t.textContent = txt;
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ t.classList.remove("show"); }, 1300);
+  }
+  /* 双击 START 重头开始：第一次按下时已暂停、且两次按下间隔 ≤400ms 才触发。
+     长按方案已撤：实测遥控器不发按键重复事件，长按无法识别 */
+  var homeLastPressAt = 0, homeLastWasPaused = false;
+  function restartFromTop(){
+    stage.scrollTop = 0;
+    applyCtl("play", true, true);
+    showToast("↺ 从头开始");
+  }
+  document.addEventListener("keydown", function(e){
+    var c = e.code;
+    if (c === "Home") {
+      e.preventDefault();
+      if (e.repeat) return;
+      var now = Date.now();
+      var gap = now - homeLastPressAt;
+      if (homeLastWasPaused && gap >= 0 && gap <= 400) {
+        homeLastPressAt = 0; homeLastWasPaused = false;
+        restartFromTop();
+      } else {
+        homeLastWasPaused = !playing;
+        homeLastPressAt = now;
+        applyCtl("play", !playing, true);
+      }
+      return;
+    }
+    if (c === "Space" || c === "Enter" || c === "MediaPlayPause" || c === "MediaStop") {
+      if (e.repeat) return;
+      e.preventDefault(); applyCtl("play", !playing, true);
+    }
+    else if (c === "ArrowUp" || c === "MediaTrackNext") {
+      e.preventDefault(); bumpSpeed(15);
+    }
+    else if (c === "ArrowDown" || c === "MediaTrackPrevious") {
+      e.preventDefault(); bumpSpeed(-15);
+    }
+    else if (c === "PageUp") { e.preventDefault(); bumpFont(4); }
+    else if (c === "PageDown") { e.preventDefault(); bumpFont(-4); }
+    else if (c === "ArrowLeft") { e.preventDefault(); nudge(-160); }
+    else if (c === "ArrowRight") { e.preventDefault(); nudge(160); }
+  });
+
+  // 恢复上次的镜像偏好（镜头前挂镜像装备的用户不用每次重开）
+  try { if (localStorage.getItem("tp_mirror") === "1") applyCtl("mirror", true, false); } catch(e){}
+
+  connect();
+})();
+</script>
+</body>
+</html>

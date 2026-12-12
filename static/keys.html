@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>遥控器按键测试</title>
+<style>
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:#111; color:#eee; font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; padding:20px; }
+  h2 { font-size:20px; margin:0 0 8px; }
+  p { color:#999; font-size:14px; line-height:1.7; }
+  #last { background:#000; border:2px solid #0a84ff; border-radius:12px; padding:24px 16px;
+          font-size:22px; text-align:center; margin:18px 0; min-height:96px;
+          display:flex; align-items:center; justify-content:center; word-break:break-all; }
+  #log { list-style:none; margin:0; padding:0; font-size:14px; }
+  #log li { background:#1c1c1e; border-radius:8px; padding:10px 12px; margin-bottom:8px;
+            font-family:ui-monospace,Menlo,monospace; word-break:break-all; }
+  #log li .t { color:#666; margin-right:8px; }
+  #clear { background:#333; color:#fff; border:none; border-radius:8px; padding:10px 18px; font-size:15px; }
+</style>
+</head>
+<body>
+<h2>🎮 遥控器按键测试</h2>
+<p>把遥控器跟本机配对好，然后<b>逐个</b>按下遥控器上的每个键（方向键、START/STOP、＋、－），下方会实时显示每个键发出的信号。全部按完后<b>截图</b>发回。</p>
+<p>如果按了某个键但这里<b>没有任何反应</b>，说明这个键的信号到不了网页（比如音量键被 iOS 系统直接占用了），请在截图时注明是哪个键没反应。</p>
+<div id="last">等待按键…</div>
+<button id="clear">清空记录</button>
+<ul id="log"></ul>
+<script>
+(function(){
+  "use strict";
+  var last = document.getElementById("last");
+  var log = document.getElementById("log");
+  function fmt(e){
+    return "code=" + e.code + "  key=" + e.key + "  keyCode=" + e.keyCode;
+  }
+  document.addEventListener("keydown", function(e){
+    e.preventDefault();
+    var s = fmt(e);
+    last.textContent = s;
+    var li = document.createElement("li");
+    var t = document.createElement("span"); t.className = "t";
+    t.textContent = new Date().toLocaleTimeString();
+    li.appendChild(t); li.appendChild(document.createTextNode(s));
+    log.insertBefore(li, log.firstChild);
+    while (log.children.length > 30) log.removeChild(log.lastChild);
+  });
+  document.getElementById("clear").onclick = function(){
+    log.innerHTML = ""; last.textContent = "等待按键…";
+  };
+  // 页面可见性提示：iOS 上键盘事件需要页面处于前台
+  document.addEventListener("visibilitychange", function(){
+    if (document.visibilityState === "visible") last.textContent = "等待按键…";
+  });
+})();
+</script>
+</body>
+</html>
