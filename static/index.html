@@ -68,6 +68,9 @@
         <input type="range" id="speed" min="20" max="300" value="90">
         <span id="speedVal" style="font-size:13px">90</span>
       </div>
+      <div class="row">
+        <span style="font-size:13px;color:var(--dim)" id="phoneState">手机：—</span>
+      </div>
     </div>
   </section>
 </main>
@@ -153,6 +156,11 @@
       $("playBtn").textContent = playing ? "⏸ 暂停" : "▶ 开始滚动";
     } else if (cmd === "speed") {
       speed = value; $("speed").value = value; $("speedVal").textContent = value;
+    } else if (cmd === "page") {
+      var v = value || {};
+      $("phoneState").textContent = v.mode === "page"
+        ? "手机：翻页模式 · 第 " + v.page + " / " + v.pages + " 页"
+        : "手机：滚动模式";
     }
     if (broadcast && ws && ws.readyState === 1)
       ws.send(JSON.stringify({t:"ctl", cmd:cmd, value:value}));

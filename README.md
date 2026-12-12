@@ -6,6 +6,7 @@
 
 ## Features
 
+- **Page-flip mode**: one paragraph per page, turned with the remote — pacing stays fully in your hands; long paragraphs split automatically to fit the screen; the mode persists on the phone.
 - **Live sync**: edits on the PC reach the phone within ~400ms; playback controls from the phone (play/pause, speed) sync back to the PC.
 - **Prompter mode**: fullscreen, large text only, adjustable font size and speed, wake lock; tap the text to show a floating control bar.
 - **Mirror mode**: flips the text horizontally for beamsplitter rigs mounted in front of the camera lens.
@@ -53,7 +54,7 @@ static/
 
 ## Changelog
 
-- v0.11: Double-press START to restart from the top; paragraph spacing tightened to 1.2× line height
+- v0.12: Page-flip mode — one paragraph per page, remote-controlled paging (START/→ next, ←/↑ previous); long paragraphs auto-split to fit the screen; mode persists on the phone
 - v0.10: Two leading blank lines; new ↺ restart button
 - v0.9: All settings auto-saved on the phone; +/− now adjust font size
 - v0.8: Markdown rendering; reading guide lines in prompter mode
